@@ -63,11 +63,13 @@ func (suite *SubscriptionManagerSuite) Test_Subscriptions() {
 	subs := subMgr.Subscriptions(suite.remoteDevice)
 	assert.Equal(suite.T(), 1, len(subs))
 
+	// Adding the same subscription again should return success (idempotent behavior)
+	// This handles the race condition where both devices try to subscribe simultaneously
 	err = subMgr.AddSubscription(suite.remoteDevice, subscrRequest)
-	assert.NotNil(suite.T(), err)
+	assert.Nil(suite.T(), err, "Adding duplicate subscription should return success to handle race conditions")
 
 	subs = subMgr.Subscriptions(suite.remoteDevice)
-	assert.Equal(suite.T(), 1, len(subs))
+	assert.Equal(suite.T(), 1, len(subs), "Subscription should not be duplicated")
 
 	subscrDelete := model.SubscriptionManagementDeleteCallType{
 		ClientAddress: remoteFeature.Address(),

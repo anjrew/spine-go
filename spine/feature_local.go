@@ -372,6 +372,11 @@ func (r *FeatureLocal) SubscribeToRemote(remoteAddress *model.FeatureAddressType
 		return nil, model.NewErrorTypeFromString(fmt.Sprintf("the server feature '%s' cannot request a subscription", r.Feature.String()))
 	}
 
+	// check if we already have this subscription
+	if r.HasSubscriptionToRemote(remoteAddress) {
+		return nil, nil
+	}
+
 	msgCounter, err := remoteDevice.Sender().Subscribe(r.Address(), remoteAddress, r.ftype)
 	if err != nil {
 		return nil, model.NewErrorTypeFromString(err.Error())

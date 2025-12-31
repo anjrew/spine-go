@@ -61,7 +61,9 @@ func (c *SubscriptionManager) AddSubscription(remoteDevice api.DeviceRemoteInter
 
 	for _, item := range c.subscriptionEntries {
 		if reflect.DeepEqual(item.ServerFeature, serverFeature) && reflect.DeepEqual(item.ClientFeature, clientFeature) {
-			return fmt.Errorf("requested subscription is already present")
+			// subscription already exists, we're already in the desired state
+			// return success to indicate that the subscription exists and simplify synchronization between local and remote device
+			return nil
 		}
 	}
 
