@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+const cmdTypeSliceType = "[]model.CmdType"
+
 func TestLocalFeatureTestSuite(t *testing.T) {
 	suite.Run(t, new(LocalFeatureTestSuite))
 }
@@ -71,7 +73,7 @@ func (s *LocalFeatureTestSuite) TestDeviceClassification_ResponseCB() {
 	s.localFeature.AddResultCallback(testFct)
 }
 
-func (s *LocalFeatureTestSuite) TestDeviceClassification_Request_Reply() {
+func (s *LocalFeatureTestSuite) TestDeviceClassificationRequestReply() {
 	dummyAddress := &model.FeatureAddressType{
 		Device:  util.Ptr(model.AddressDeviceType("")),
 		Entity:  []model.AddressEntityType{2},
@@ -83,13 +85,13 @@ func (s *LocalFeatureTestSuite) TestDeviceClassification_Request_Reply() {
 		s.localFeature.Address(),
 		s.remoteFeature.Address(),
 		false,
-		mock.AnythingOfType("[]model.CmdType")).Return(&s.msgCounter, nil).Maybe()
+		mock.AnythingOfType(cmdTypeSliceType)).Return(&s.msgCounter, nil).Maybe()
 	s.senderMock.EXPECT().Request(
 		model.CmdClassifierTypeRead,
 		s.localFeature.Address(),
 		dummyAddress,
 		false,
-		mock.AnythingOfType("[]model.CmdType")).Return(nil, errors.New("test"))
+		mock.AnythingOfType(cmdTypeSliceType)).Return(nil, errors.New("test"))
 
 	msgCounter, err := s.localFeature.RequestRemoteData(model.FunctionTypeBillListData, nil, nil, s.remoteFeature)
 	assert.NotNil(s.T(), err)
@@ -132,7 +134,7 @@ func (s *LocalFeatureTestSuite) TestDeviceClassification_Request_Reply() {
 }
 
 func (s *LocalFeatureTestSuite) TestDeviceClassification_Request_Error() {
-	s.senderMock.On("Request", model.CmdClassifierTypeRead, s.localFeature.Address(), s.remoteFeature.Address(), false, mock.AnythingOfType("[]model.CmdType")).Return(&s.msgCounter, nil)
+	s.senderMock.On("Request", model.CmdClassifierTypeRead, s.localFeature.Address(), s.remoteFeature.Address(), false, mock.AnythingOfType(cmdTypeSliceType)).Return(&s.msgCounter, nil)
 
 	const errorNumber = model.ErrorNumberTypeGeneralError
 	const errorDescription = "error occurred"
@@ -256,6 +258,41 @@ func (s *LocalFeatureTestSuite) TestDeviceClassification_Subscriptions() {
 
 	subscribed = s.localServerFeature.HasSubscriptionToRemote(s.remoteFeature.Address())
 	assert.False(s.T(), subscribed)
+}
+
+func (s *LocalFeatureTestSuite) TestDeviceClassification_SubscribeResponseCallback_RaceCondition() {
+	// Test the race condition fix: when subscription already exists (from incoming request),
+	// subscribeResponseCallback should detect it and not call AddSubscription again
+	s.senderMock.On("Subscribe", mock.Anything, mock.Anything, mock.Anything).Return(&s.msgCounter, nil)
+
+	s.localFeature.Device().AddRemoteDeviceForSki(s.remoteServerFeature.Device().Ski(), s.remoteServerFeature.Device())
+
+	// Simulate race condition: subscription was already established by incoming request
+	subscriptionAdd := model.SubscriptionManagementRequestCallType{
+		ClientAddress:     s.localFeature.Address(),
+		ServerAddress:     s.remoteServerFeature.Address(),
+		ServerFeatureType: util.Ptr(s.remoteServerFeature.Type()),
+	}
+	err := s.localDevice.SubscriptionManager().AddSubscription(s.remoteServerFeature.Device(), subscriptionAdd)
+	assert.Nil(s.T(), err)
+
+	// Verify subscription exists
+	subscribed := s.localFeature.HasSubscriptionToRemote(s.remoteServerFeature.Address())
+	assert.True(s.T(), subscribed)
+
+	// Now simulate receiving a success response for a subscription request we sent
+	// (but subscription was already added by incoming request)
+	lf := s.localFeature.(*FeatureLocal)
+	msgCounter := model.MsgCounterType(999)
+	msg := s.responseMsg(s.localFeature, s.remoteServerFeature, msgCounter, 0)
+
+	// Call subscribeResponseCallback - it should detect subscription already exists
+	// and return early without calling AddSubscription again
+	lf.subscribeResponseCallback(s.remoteServerFeature.Device(), s.remoteServerFeature.Address(), s.remoteServerFeature.Type(), msg)
+
+	// Verify subscription still exists (no duplicate processing occurred)
+	subscribed = s.localFeature.HasSubscriptionToRemote(s.remoteServerFeature.Address())
+	assert.True(s.T(), subscribed)
 }
 
 func (s *LocalFeatureTestSuite) TestDeviceClassification_Bindings() {

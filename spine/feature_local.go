@@ -486,6 +486,12 @@ func (r *FeatureLocal) subscribeResponseCallback(
 
 	// only add the subscription if it was successful
 	if *resultData.ErrorNumber == 0 {
+		// Check if subscription already exists (may have been added by incoming request)
+		if r.HasSubscriptionToRemote(remoteAddress) {
+			// Subscription already established, no need to add again
+			return
+		}
+
 		data := model.SubscriptionManagementRequestCallType{
 			ClientAddress:     r.Address(),
 			ServerAddress:     remoteAddress,
